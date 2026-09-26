@@ -1,0 +1,7 @@
+{
+  "message.compasstomapftb.added": "已添加路径点：%s（%s，%s）",
+
+  "compasstomapftb.config.structures": "Explorer's Compass 发现结构时添加路径点",
+  "compasstomapftb.config.biomes": "Nature's Compass 发现生物群系时添加路径点",
+  "compasstomapftb.config.chatNotification": "添加路径点时在聊天栏显示一行信息"
+}

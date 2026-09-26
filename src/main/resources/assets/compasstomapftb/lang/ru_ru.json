@@ -1,0 +1,7 @@
+{
+  "message.compasstomapftb.added": "Путевая точка добавлена: %s (%s, %s)",
+
+  "compasstomapftb.config.structures": "Добавлять путевую точку, когда Explorer's Compass находит структуру",
+  "compasstomapftb.config.biomes": "Добавлять путевую точку, когда Nature's Compass находит биом",
+  "compasstomapftb.config.chatNotification": "Показывать строку в чате при добавлении путевой точки"
+}

@@ -1,0 +1,7 @@
+{
+  "message.compasstomapftb.added": "Point de repère ajouté : %s (%s, %s)",
+
+  "compasstomapftb.config.structures": "Ajouter un point de repère quand Explorer's Compass trouve une structure",
+  "compasstomapftb.config.biomes": "Ajouter un point de repère quand Nature's Compass trouve un biome",
+  "compasstomapftb.config.chatNotification": "Afficher une ligne dans le chat quand un point de repère est ajouté"
+}

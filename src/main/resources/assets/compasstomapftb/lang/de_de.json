@@ -1,0 +1,7 @@
+{
+  "message.compasstomapftb.added": "Wegpunkt hinzugefügt: %s (%s, %s)",
+
+  "compasstomapftb.config.structures": "Wegpunkt hinzufügen, wenn Explorer's Compass eine Struktur findet",
+  "compasstomapftb.config.biomes": "Wegpunkt hinzufügen, wenn Nature's Compass ein Biom findet",
+  "compasstomapftb.config.chatNotification": "Chat-Zeile anzeigen, wenn ein Wegpunkt hinzugefügt wird"
+}
