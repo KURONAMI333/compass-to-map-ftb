@@ -3,6 +3,8 @@
 
 Every structure and biome you find with Explorer's Compass or Nature's Compass lands on your FTB Chunks map as a colour-coded waypoint, the instant the search succeeds.
 
+**Also available for [JourneyMap](https://www.curseforge.com/minecraft/mc-mods/compass-to-map) and [Xaero's Minimap](https://www.curseforge.com/minecraft/mc-mods/compass-to-map-xaeros).**
+
 The compasses give you coordinates; FTB Chunks stores waypoints. Nothing carries one to the other, so you end up reading numbers off the compass HUD and typing them into the waypoint screen. This addon closes that gap and does nothing else.
 
 **Features**
