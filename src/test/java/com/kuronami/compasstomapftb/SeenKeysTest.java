@@ -65,18 +65,50 @@ class SeenKeysTest {
 
     @Test
     void infoOwnerRejectsStaleInfoAfterTargetChangeAndResetsOnClear() {
-        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:village_plains"));
-        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:village_plains"));
+        assertTrue(SeenKeys.acceptStructureInfo(100, -200, "minecraft:overworld", "minecraft:village_plains"));
+        assertTrue(SeenKeys.acceptStructureInfo(100, -200, "minecraft:overworld", "minecraft:village_plains"));
 
         // target を変えても旧 STRUCTURE_INFO が残るケース: 別の structureId での登録を弾く
-        assertFalse(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:stronghold"));
+        assertFalse(SeenKeys.acceptStructureInfo(100, -200, "minecraft:overworld", "minecraft:stronghold"));
 
         // 次元または座標が違えば新規として受け入れる
-        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:the_nether", "minecraft:stronghold"));
-        assertTrue(SeenKeys.acceptStructureInfo(500, 32, 800, "minecraft:overworld", "minecraft:stronghold"));
+        assertTrue(SeenKeys.acceptStructureInfo(100, -200, "minecraft:the_nether", "minecraft:stronghold"));
+        assertTrue(SeenKeys.acceptStructureInfo(500, 800, "minecraft:overworld", "minecraft:stronghold"));
 
         // ログアウト / ワールド切替時の clear() でリセットされる
         SeenKeys.clear();
-        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:stronghold"));
+        assertTrue(SeenKeys.acceptStructureInfo(100, -200, "minecraft:overworld", "minecraft:stronghold"));
+    }
+
+    @Test
+    void structureCompassRequiresCooldownAndDoesNotPoisonOwnerDuringPriming() {
+        // priming 中やクールダウン無し（ログイン持ち越し・チェスト取り出し・他人からの受領）は弾かれ、INFO_OWNER を汚さない
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, true, false));
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, false, false));
+
+        // 実際に検索成功（onCooldown=true）した本物のターゲットは登録される
+        assertTrue(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true));
+        // 同一セッション重複は弾かれる
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true));
+        // クールダウン中に target だけ書き換えても旧座標で偽ピンは立たない
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, false, true));
+        // 別次元なら同一 X/Z でも新規発見として登録される
+        assertTrue(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:the_nether", "minecraft:ruined_portal", 100, -200, false, true));
+    }
+
+    @Test
+    void infoOwnerIsBoundedAtMaxSize() {
+        for (int i = 0; i < 512; i++) {
+            assertTrue(SeenKeys.acceptStructureInfo(i, 0, "minecraft:overworld", "minecraft:village_plains"));
+        }
+        // 513件目で最古 (0, 0) が押し出される
+        assertTrue(SeenKeys.acceptStructureInfo(512, 0, "minecraft:overworld", "minecraft:village_plains"));
+        assertTrue(SeenKeys.acceptStructureInfo(0, 0, "minecraft:overworld", "minecraft:stronghold"));
     }
 }

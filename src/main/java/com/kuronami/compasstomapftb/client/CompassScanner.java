@@ -157,28 +157,42 @@ public final class CompassScanner {
 
         Inventory inv = mc.player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack stack = inv.getItem(i);
-            if (stack.isEmpty()) continue;
-
-            // C2M は最初の1本で打ち切るが、本作は複数同時 FOUND を取りこぼさないため
-            // break せずに全スロットを見続ける。
-            if (ecLoaded) ECInner.tryHandle(stack, level, dimension, priming);
-            if (ncLoaded) NCInner.tryHandle(stack, level, dimension, priming);
-            if (scLoaded && !scApiBroken) {
-                try {
-                    SCInner.tryHandle(stack, level, priming);
-                } catch (LinkageError | RuntimeException t) {
-                    scApiBroken = true;
-                    CompassToMapFtb.LOGGER.warn(
-                            "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart: {}",
-                            t.toString());
-                }
-            }
+            scanStack(inv.getItem(i), mc, level, dimension, priming);
+        }
+        // カーソル保持中のコンパスが1走査だけ消えて STALE_AT_LOGIN が誤解除されるのを防ぐ。
+        if (mc.player.containerMenu != null) {
+            scanStack(mc.player.containerMenu.getCarried(), mc, level, dimension, priming);
         }
 
         // 手元から FOUND が消えた key は「前セッションの持ち越し」ではなくなる。
         // 再検索は SEARCHING を通るので、ここで解除されて次の FOUND が登録される。
         if (!STALE_AT_LOGIN.isEmpty()) STALE_AT_LOGIN.retainAll(FOUND_THIS_SCAN);
+    }
+
+    private static void scanStack(ItemStack stack, Minecraft mc, Level level,
+                                  ResourceKey<Level> dimension, boolean priming) {
+        if (stack.isEmpty()) return;
+
+        // C2M は最初の1本で打ち切るが、本作は複数同時 FOUND を取りこぼさないため
+        // break せずに全スロットを見続ける。
+        if (ecLoaded) ECInner.tryHandle(stack, level, dimension, priming);
+        if (ncLoaded) NCInner.tryHandle(stack, level, dimension, priming);
+        if (scLoaded && !scApiBroken) {
+            ScReading reading;
+            try {
+                reading = SCInner.readFound(stack);
+            } catch (LinkageError | RuntimeException t) {
+                scApiBroken = true;
+                CompassToMapFtb.LOGGER.warn(
+                        "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart: {}",
+                        t.toString());
+                return;
+            }
+            if (reading != null) {
+                boolean onCooldown = mc.player.getCooldowns().isOnCooldown(stack.getItem());
+                handleStructureCompassFound(reading, level, priming, onCooldown);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -197,11 +211,10 @@ public final class CompassScanner {
     }
 
     /**
-     * 共通の登録判定: config → (SC は infoOwner ガード) → 重複判定（SeenKeys）→ Y 解決 → 登録層へ渡す、の順。
+     * 共通の登録判定（EC / NC）: config → 重複判定（SeenKeys）→ Y 推定 → 登録層へ渡す、の順。
      * config が off の kind は SeenKeys にも記録しない（後で config を on にした時に効くように）。
-     * explicitY が非 null（Structure Compass 等）の場合は YEstimator を呼ばずに実 Y を使う。
      */
-    private static void handleFound(Discovery.Kind kind, String id, Integer x, Integer explicitY, Integer z,
+    private static void handleFound(Discovery.Kind kind, String id, Integer x, Integer z,
                                     ResourceKey<Level> dimension, Level level, boolean priming) {
         if (id == null || id.isEmpty() || x == null || z == null || dimension == null) return;
 
@@ -210,15 +223,6 @@ public final class CompassScanner {
             case BIOME -> Config.BIOMES.get();
         };
         if (!enabled) return;
-
-        if (kind == Discovery.Kind.STRUCTURE_COMPASS && explicitY != null) {
-            if (!SeenKeys.acceptStructureInfo(x, explicitY, z, dimension.location().toString(), id)) {
-                CompassToMapFtb.LOGGER.debug(
-                        "Ignoring stale Structure Compass info at ({}, {}, {}) in {} for {} (already owned by another target)",
-                        x, explicitY, z, dimension.location(), id);
-                return;
-            }
-        }
 
         Discovery d = new Discovery(kind, id, x, z, dimension);
         String key = d.key();
@@ -234,10 +238,45 @@ public final class CompassScanner {
 
         if (!SeenKeys.add(key)) return;
 
-        int y = explicitY != null ? explicitY
-                : YEstimator.estimate(level, x, z, id, kind == Discovery.Kind.BIOME);
+        int y = dimension.equals(level.dimension())
+                ? YEstimator.estimate(level, x, z, id, kind == Discovery.Kind.BIOME)
+                : YEstimator.fallback(dimension.location().toString(), id, kind == Discovery.Kind.BIOME);
         FtbWaypointSink.offer(d, y);
     }
+
+    /**
+     * Structure Compass 用の登録判定。
+     * クールダウン（検索成功直後 100 tick）＋ infoOwner で target 変更残骸・持ち越し・チェスト取り出しを弾き、
+     * Y は SC が保存する Y=0（getLocatePos 由来）を信用せず {@link YEstimator} で解決する。
+     */
+    private static void handleStructureCompassFound(ScReading reading, Level level,
+                                                    boolean priming, boolean onCooldown) {
+        if (!Config.STRUCTURES.get()) return;
+        String dimId = reading.dimension().location().toString();
+        if (!priming && !onCooldown) {
+            CompassToMapFtb.LOGGER.debug(
+                    "Ignoring Structure Compass info at ({}, {}) in {} for {} (not on locate cooldown)",
+                    reading.x(), reading.z(), dimId, reading.structureId());
+            return;
+        }
+        if (!SeenKeys.shouldRegisterStructureCompass(
+                dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown)) {
+            return;
+        }
+
+        Discovery d = new Discovery(
+                Discovery.Kind.STRUCTURE_COMPASS,
+                reading.structureId(),
+                reading.x(),
+                reading.z(),
+                reading.dimension());
+        int y = reading.dimension().equals(level.dimension())
+                ? YEstimator.estimate(level, reading.x(), reading.z(), reading.structureId(), false)
+                : YEstimator.fallback(dimId, reading.structureId(), false);
+        FtbWaypointSink.offer(d, y);
+    }
+
+    private record ScReading(String structureId, int x, int z, ResourceKey<Level> dimension) {}
 
     /**
      * Explorer's Compass の DataComponent 読み出しをここに閉じ込める。
@@ -271,7 +310,7 @@ public final class CompassScanner {
                         t.toString());
                 return;
             }
-            handleFound(Discovery.Kind.STRUCTURE, structureId, x, null, z, dimension, level, priming);
+            handleFound(Discovery.Kind.STRUCTURE, structureId, x, z, dimension, level, priming);
         }
     }
 
@@ -305,33 +344,33 @@ public final class CompassScanner {
                         t.toString());
                 return;
             }
-            handleFound(Discovery.Kind.BIOME, biomeId, x, null, z, dimension, level, priming);
+            handleFound(Discovery.Kind.BIOME, biomeId, x, z, dimension, level, priming);
         }
     }
 
     /**
-     * Structure Compass の DataComponent 読み出しをここに閉じ込める。
+     * Structure Compass の DataComponent 読み出しだけをここに閉じ込める。
      * 呼び出し元の {@code catch (LinkageError | RuntimeException)} により API 不一致時は恒久サスペンドする。
      */
     private static final class SCInner {
-        static void tryHandle(ItemStack stack, Level level, boolean priming) {
+        static ScReading readFound(ItemStack stack) {
             if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) {
-                return;
+                return null;
             }
             if (!stack.has(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO.get())) {
-                return;
+                return null;
             }
             com.mrbysco.structurecompass.component.StructureInfo info =
                     stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO.get());
             net.minecraft.resources.ResourceLocation structureRl =
                     stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE.get());
-            if (info == null || structureRl == null) return;
+            if (info == null || structureRl == null) return null;
             net.minecraft.core.BlockPos pos = info.pos();
             ResourceKey<Level> scDim = info.dimension();
-            if (pos == null || scDim == null) return;
+            if (pos == null || scDim == null) return null;
             String id = structureRl.toString();
-            if (id.isEmpty()) return;
-            handleFound(Discovery.Kind.STRUCTURE_COMPASS, id, pos.getX(), pos.getY(), pos.getZ(), scDim, level, priming);
+            if (id.isEmpty()) return null;
+            return new ScReading(id, pos.getX(), pos.getZ(), scDim);
         }
     }
 }

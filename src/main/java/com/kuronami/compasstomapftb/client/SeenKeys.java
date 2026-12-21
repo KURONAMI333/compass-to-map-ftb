@@ -1,7 +1,7 @@
 package com.kuronami.compasstomapftb.client;
 
-import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -22,9 +22,10 @@ public final class SeenKeys {
 
     /**
      * Structure Compass の target 変更時に旧 {@code STRUCTURE_INFO} が残ることで起きる
-     * 偽 waypoint を防ぐ。key: {@code "x|y|z|dimensionId"}、value: 最初にその座標で見た対象 ID。
+     * 偽 waypoint を防ぐ。key: {@code "dimensionId|x|z"}、value: クールダウン中に最初に見た対象 ID。
+     * Structure Compass の保存 Y は常に 0 のため key に含めない。上限は {@link #MAX_SIZE} 件。
      */
-    private static final Map<String, String> INFO_OWNER = new HashMap<>();
+    private static final Map<String, String> INFO_OWNER = new LinkedHashMap<>();
 
     private SeenKeys() {}
 
@@ -51,14 +52,37 @@ public final class SeenKeys {
     }
 
     /**
-     * Structure Compass の {@code STRUCTURE_INFO}（座標＋次元）に対して、最初に見た対象 ID を記録し、
-     * 同じ情報に対して別の対象 ID が来た場合（target 変更時に旧 {@code STRUCTURE_INFO} が残った場合）は
+     * Structure Compass の {@code STRUCTURE_INFO}（次元＋X/Z）に対して最初に見た対象 ID を記録し、
+     * 同じ位置に対して別の対象 ID が来た場合（クールダウン中の target 変更）は
      * {@code false} を返して偽 waypoint 登録を弾く。
      */
-    public static synchronized boolean acceptStructureInfo(int x, int y, int z, String dimensionId, String structureId) {
-        String posKey = x + "|" + y + "|" + z + "|" + dimensionId;
-        String owner = INFO_OWNER.computeIfAbsent(posKey, k -> structureId);
+    public static synchronized boolean acceptStructureInfo(int x, int z, String dimensionId, String structureId) {
+        String posKey = dimensionId + "|" + x + "|" + z;
+        String owner = INFO_OWNER.get(posKey);
+        if (owner == null) {
+            INFO_OWNER.put(posKey, structureId);
+            if (INFO_OWNER.size() > MAX_SIZE) {
+                Iterator<String> it = INFO_OWNER.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+            return true;
+        }
         return owner.equals(structureId);
+    }
+
+    /**
+     * Structure Compass の発見を今すぐ登録してよいかを一括判定する純関数。
+     *
+     * <p>Structure Compass は検索成功時のみアイテムクールダウン（100 tick）を付与し、
+     * target 変更・検索失敗・ログイン持ち越しではクールダウンが付かない。
+     * {@code priming || !onCooldown} の場合は {@code INFO_OWNER} も {@code SEEN} も汚さずに弾く。
+     */
+    public static synchronized boolean shouldRegisterStructureCompass(
+            String dimensionId, String structureId, int x, int z, boolean priming, boolean onCooldown) {
+        if (priming || !onCooldown) return false;
+        if (!acceptStructureInfo(x, z, dimensionId, structureId)) return false;
+        return add(keyOf("STRUCTURE_COMPASS", dimensionId, structureId, x, z));
     }
 
     /**
