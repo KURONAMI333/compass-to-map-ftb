@@ -15,7 +15,7 @@ import net.minecraft.world.level.Level;
  */
 public record Discovery(Kind kind, String id, int x, int z, ResourceKey<Level> dimension) {
 
-    public enum Kind { STRUCTURE, BIOME }
+    public enum Kind { STRUCTURE, STRUCTURE_COMPASS, BIOME }
 
     /**
      * セッション内の重複判定に使う key。**種別で座標の扱いが違う。**
@@ -42,6 +42,9 @@ public record Discovery(Kind kind, String id, int x, int z, ResourceKey<Level> d
      * <p>Y はどちらにも含めない（チャンクのロード状況で変わるため）。
      */
     public String key() {
-        return SeenKeys.keyOf(kind.name(), id, x, z);
+        return switch (kind) {
+            case STRUCTURE, BIOME -> SeenKeys.keyOf(kind.name(), id, x, z);
+            case STRUCTURE_COMPASS -> SeenKeys.keyOf(kind.name(), dimension.location().toString(), id, x, z);
+        };
     }
 }

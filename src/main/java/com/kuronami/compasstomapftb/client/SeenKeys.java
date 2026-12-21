@@ -1,7 +1,9 @@
 package com.kuronami.compasstomapftb.client;
 
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -18,6 +20,12 @@ public final class SeenKeys {
 
     private static final Set<String> SEEN = new LinkedHashSet<>();
 
+    /**
+     * Structure Compass の target 変更時に旧 {@code STRUCTURE_INFO} が残ることで起きる
+     * 偽 waypoint を防ぐ。key: {@code "x|y|z|dimensionId"}、value: 最初にその座標で見た対象 ID。
+     */
+    private static final Map<String, String> INFO_OWNER = new HashMap<>();
+
     private SeenKeys() {}
 
     /**
@@ -32,6 +40,25 @@ public final class SeenKeys {
     public static String keyOf(String kind, String id, int x, int z) {
         String base = kind + "|" + id;
         return "STRUCTURE".equals(kind) ? base + "|" + x + "|" + z : base;
+    }
+
+    /**
+     * 次元込みの重複判定 key（Structure Compass 用）。
+     * Structure Compass は発見時の次元を保持するため、次元・構造物 ID・x・z をすべて含める。
+     */
+    public static String keyOf(String kind, String dimensionId, String id, int x, int z) {
+        return kind + "|" + dimensionId + "|" + id + "|" + x + "|" + z;
+    }
+
+    /**
+     * Structure Compass の {@code STRUCTURE_INFO}（座標＋次元）に対して、最初に見た対象 ID を記録し、
+     * 同じ情報に対して別の対象 ID が来た場合（target 変更時に旧 {@code STRUCTURE_INFO} が残った場合）は
+     * {@code false} を返して偽 waypoint 登録を弾く。
+     */
+    public static synchronized boolean acceptStructureInfo(int x, int y, int z, String dimensionId, String structureId) {
+        String posKey = x + "|" + y + "|" + z + "|" + dimensionId;
+        String owner = INFO_OWNER.computeIfAbsent(posKey, k -> structureId);
+        return owner.equals(structureId);
     }
 
     /**
@@ -59,8 +86,9 @@ public final class SeenKeys {
         SEEN.remove(key);
     }
 
-    /** ログアウト時に全部忘れる。 */
+    /** ログアウト・ワールド切替時に全部忘れる。 */
     public static synchronized void clear() {
         SEEN.clear();
+        INFO_OWNER.clear();
     }
 }

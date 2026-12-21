@@ -91,30 +91,35 @@ public final class CompassScanner {
      */
     private static Boolean ecLoaded;
     private static Boolean ncLoaded;
+    private static Boolean scLoaded;
+    private static volatile boolean scApiBroken = false;
 
     /** {@link #compassModsResolved()} が失敗した回数。既定値のまま黙り込まないための計数。 */
     private static int resolveFailures = 0;
 
     private static boolean compassModsResolved() {
-        // 片方だけ代入された状態を「解決済み」と誤判定すると、次の走査で unboxing の NPE になる。
-        if (ecLoaded != null && ncLoaded != null) return true;
+        // 一部だけ代入された状態を「解決済み」と誤判定すると、次の走査で unboxing の NPE になる。
+        if (ecLoaded != null && ncLoaded != null && scLoaded != null) return true;
         try {
             boolean ec = ModList.get().isLoaded("explorerscompass");
             boolean nc = ModList.get().isLoaded("naturescompass");
+            boolean sc = ModList.get().isLoaded("structurecompass");
             ecLoaded = ec;
             ncLoaded = nc;
+            scLoaded = sc;
         } catch (Throwable t) {
             // 無言で諦めない。ここが黙ると「何も起きない」症状になり、原因に辿り着けなくなる。
             if (++resolveFailures == 100) {
                 CompassToMapFtb.LOGGER.warn(
-                        "Could not determine whether Explorer's/Nature's Compass are installed"
+                        "Could not determine whether Explorer's/Nature's/Structure Compass are installed"
                                 + " after {} tries; compass detection is not running: {}",
                         resolveFailures, t.toString());
             }
             return false;
         }
-        CompassToMapFtb.LOGGER.info("Compass detection ready: Explorer's Compass={} / Nature's Compass={}",
-                ecLoaded, ncLoaded);
+        CompassToMapFtb.LOGGER.info(
+                "Compass detection ready: Explorer's Compass={} / Nature's Compass={} / Structure Compass={}",
+                ecLoaded, ncLoaded, scLoaded);
         return true;
     }
 
@@ -155,10 +160,20 @@ public final class CompassScanner {
             ItemStack stack = inv.getItem(i);
             if (stack.isEmpty()) continue;
 
-            // C2M は最初の1本で打ち切るが、本作は2本同時 FOUND を取りこぼさないため
+            // C2M は最初の1本で打ち切るが、本作は複数同時 FOUND を取りこぼさないため
             // break せずに全スロットを見続ける。
             if (ecLoaded) ECInner.tryHandle(stack, level, dimension, priming);
             if (ncLoaded) NCInner.tryHandle(stack, level, dimension, priming);
+            if (scLoaded && !scApiBroken) {
+                try {
+                    SCInner.tryHandle(stack, level, priming);
+                } catch (LinkageError | RuntimeException t) {
+                    scApiBroken = true;
+                    CompassToMapFtb.LOGGER.warn(
+                            "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart: {}",
+                            t.toString());
+                }
+            }
         }
 
         // 手元から FOUND が消えた key は「前セッションの持ち越し」ではなくなる。
@@ -182,15 +197,28 @@ public final class CompassScanner {
     }
 
     /**
-     * 共通の登録判定: config → 重複判定（SeenKeys）→ Y 推定 → 登録層へ渡す、の順。
+     * 共通の登録判定: config → (SC は infoOwner ガード) → 重複判定（SeenKeys）→ Y 解決 → 登録層へ渡す、の順。
      * config が off の kind は SeenKeys にも記録しない（後で config を on にした時に効くように）。
+     * explicitY が非 null（Structure Compass 等）の場合は YEstimator を呼ばずに実 Y を使う。
      */
-    private static void handleFound(Discovery.Kind kind, String id, Integer x, Integer z,
-                                     ResourceKey<Level> dimension, Level level, boolean priming) {
-        if (id == null || x == null || z == null) return;
+    private static void handleFound(Discovery.Kind kind, String id, Integer x, Integer explicitY, Integer z,
+                                    ResourceKey<Level> dimension, Level level, boolean priming) {
+        if (id == null || id.isEmpty() || x == null || z == null || dimension == null) return;
 
-        boolean enabled = kind == Discovery.Kind.STRUCTURE ? Config.STRUCTURES.get() : Config.BIOMES.get();
+        boolean enabled = switch (kind) {
+            case STRUCTURE, STRUCTURE_COMPASS -> Config.STRUCTURES.get();
+            case BIOME -> Config.BIOMES.get();
+        };
         if (!enabled) return;
+
+        if (kind == Discovery.Kind.STRUCTURE_COMPASS && explicitY != null) {
+            if (!SeenKeys.acceptStructureInfo(x, explicitY, z, dimension.location().toString(), id)) {
+                CompassToMapFtb.LOGGER.debug(
+                        "Ignoring stale Structure Compass info at ({}, {}, {}) in {} for {} (already owned by another target)",
+                        x, explicitY, z, dimension.location(), id);
+                return;
+            }
+        }
 
         Discovery d = new Discovery(kind, id, x, z, dimension);
         String key = d.key();
@@ -206,7 +234,8 @@ public final class CompassScanner {
 
         if (!SeenKeys.add(key)) return;
 
-        int y = YEstimator.estimate(level, x, z, id, kind == Discovery.Kind.BIOME);
+        int y = explicitY != null ? explicitY
+                : YEstimator.estimate(level, x, z, id, kind == Discovery.Kind.BIOME);
         FtbWaypointSink.offer(d, y);
     }
 
@@ -242,7 +271,7 @@ public final class CompassScanner {
                         t.toString());
                 return;
             }
-            handleFound(Discovery.Kind.STRUCTURE, structureId, x, z, dimension, level, priming);
+            handleFound(Discovery.Kind.STRUCTURE, structureId, x, null, z, dimension, level, priming);
         }
     }
 
@@ -276,7 +305,33 @@ public final class CompassScanner {
                         t.toString());
                 return;
             }
-            handleFound(Discovery.Kind.BIOME, biomeId, x, z, dimension, level, priming);
+            handleFound(Discovery.Kind.BIOME, biomeId, x, null, z, dimension, level, priming);
+        }
+    }
+
+    /**
+     * Structure Compass の DataComponent 読み出しをここに閉じ込める。
+     * 呼び出し元の {@code catch (LinkageError | RuntimeException)} により API 不一致時は恒久サスペンドする。
+     */
+    private static final class SCInner {
+        static void tryHandle(ItemStack stack, Level level, boolean priming) {
+            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) {
+                return;
+            }
+            if (!stack.has(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO.get())) {
+                return;
+            }
+            com.mrbysco.structurecompass.component.StructureInfo info =
+                    stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO.get());
+            net.minecraft.resources.ResourceLocation structureRl =
+                    stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE.get());
+            if (info == null || structureRl == null) return;
+            net.minecraft.core.BlockPos pos = info.pos();
+            ResourceKey<Level> scDim = info.dimension();
+            if (pos == null || scDim == null) return;
+            String id = structureRl.toString();
+            if (id.isEmpty()) return;
+            handleFound(Discovery.Kind.STRUCTURE_COMPASS, id, pos.getX(), pos.getY(), pos.getZ(), scDim, level, priming);
         }
     }
 }

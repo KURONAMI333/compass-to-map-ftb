@@ -137,7 +137,7 @@ public final class FtbWaypointSink {
             // STRUCTURE は座標が決定的なので x/z で見る（別の村には別のピンが立つ）。
             // Y はどちらでも見ない（チャンクのロード状況で変わるため）。
             boolean exists = switch (d.kind()) {
-                case STRUCTURE -> mgr.getAllWaypoints().stream()
+                case STRUCTURE, STRUCTURE_COMPASS -> mgr.getAllWaypoints().stream()
                         .anyMatch(w -> w.getPos().getX() == d.x() && w.getPos().getZ() == d.z());
                 case BIOME -> mgr.getAllWaypoints().stream()
                         .anyMatch(w -> name.equals(w.getName()));

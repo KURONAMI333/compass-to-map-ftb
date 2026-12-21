@@ -55,3 +55,11 @@ ${mod_description}
     versionRange="[0,)"
     ordering="AFTER"
     side="CLIENT"
+
+# Structure Compass: 構造物検出のホスト（同上）
+[[dependencies.${mod_id}]]
+    modId="structurecompass"
+    type="optional"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="CLIENT"

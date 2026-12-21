@@ -24,7 +24,7 @@ public final class WaypointColors {
     /** {@link Discovery} の種別に応じて {@link #forStructure(String)} / {@link #forBiome(String)} へ振り分ける。 */
     public static int forDiscovery(Discovery d) {
         return switch (d.kind()) {
-            case STRUCTURE -> forStructure(d.id());
+            case STRUCTURE, STRUCTURE_COMPASS -> forStructure(d.id());
             case BIOME -> forBiome(d.id());
         };
     }

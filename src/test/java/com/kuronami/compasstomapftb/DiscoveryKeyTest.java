@@ -57,5 +57,22 @@ class DiscoveryKeyTest {
         assertNotEquals(
                 key("BIOME", "minecraft:jungle", 1, 2),
                 key("STRUCTURE", "minecraft:jungle", 1, 2));
+        assertNotEquals(
+                key("STRUCTURE", "minecraft:village_plains", 100, 200),
+                SeenKeys.keyOf("STRUCTURE_COMPASS", "minecraft:overworld", "minecraft:village_plains", 100, 200));
+    }
+
+    @Test
+    @DisplayName("Structure Compass の key は次元を含み、次元違い・座標違いを区別する")
+    void structureCompassKeyIncludesDimensionAndCoordinates() {
+        String overworld = SeenKeys.keyOf("STRUCTURE_COMPASS", "minecraft:overworld", "minecraft:ruined_portal", 120, -240);
+        String nether = SeenKeys.keyOf("STRUCTURE_COMPASS", "minecraft:the_nether", "minecraft:ruined_portal", 120, -240);
+        String moved = SeenKeys.keyOf("STRUCTURE_COMPASS", "minecraft:overworld", "minecraft:ruined_portal", 121, -240);
+        String same = SeenKeys.keyOf("STRUCTURE_COMPASS", "minecraft:overworld", "minecraft:ruined_portal", 120, -240);
+
+        assertEquals("STRUCTURE_COMPASS|minecraft:overworld|minecraft:ruined_portal|120|-240", overworld);
+        assertEquals(overworld, same);
+        assertNotEquals(overworld, nether, "別次元で同じ座標・同じ構造物IDは別扱いになること");
+        assertNotEquals(overworld, moved, "同次元で別座標なら別扱いになること");
     }
 }

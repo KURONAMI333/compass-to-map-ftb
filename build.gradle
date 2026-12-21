@@ -88,16 +88,21 @@ dependencies {
     // Nature's Compass: 任意依存 (バイオーム DataComponent 監視のホスト)
     compileOnly "maven.modrinth:natures-compass:${nc_version}"
 
+    // Structure Compass: 任意依存 (構造物 DataComponent 監視のホスト)
+    compileOnly "maven.modrinth:structure-compass:${structure_compass_version}"
+
     // ─── Dev-only (runClient テスト用、公開 jar には含まれない) ─────
     localRuntime "dev.ftb.mods:ftb-chunks-neoforge:${ftb_chunks_version}"
     localRuntime "dev.ftb.mods:ftb-library-neoforge:${ftb_library_version}"
     localRuntime "dev.ftb.mods:ftb-teams-neoforge:${ftb_teams_version}"
-    // EC / NC は optional 依存。片方だけ / 両方無しの構成で起動できることを確かめるため、
+    // EC / NC / SC は optional 依存。片方だけ / 無しの構成で起動できることを確かめるため、
     // dev runtime から外せるようにしてある（受入 A3）。compileOnly は常に要る。
     //   ./gradlew runClientMp -PnoEC   … Explorer's Compass を入れずに起動
     //   ./gradlew runClientMp -PnoNC   … Nature's Compass を入れずに起動
+    //   ./gradlew runClientMp -PnoSC   … Structure Compass を入れずに起動
     if (!project.hasProperty('noEC')) localRuntime "maven.modrinth:explorers-compass:${ec_version}"
     if (!project.hasProperty('noNC')) localRuntime "maven.modrinth:natures-compass:${nc_version}"
+    if (!project.hasProperty('noSC')) localRuntime "maven.modrinth:structure-compass:${structure_compass_version}"
 
     // JourneyMap と C2M(mod-003) を同居させた構成で落ちないことの確認用（受入 A9）。
     //   ./gradlew runClientMp -PwithJM

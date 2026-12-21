@@ -62,4 +62,21 @@ class SeenKeysTest {
 
         assertFalse(SeenKeys.add("key-511"));
     }
+
+    @Test
+    void infoOwnerRejectsStaleInfoAfterTargetChangeAndResetsOnClear() {
+        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:village_plains"));
+        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:village_plains"));
+
+        // target を変えても旧 STRUCTURE_INFO が残るケース: 別の structureId での登録を弾く
+        assertFalse(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:stronghold"));
+
+        // 次元または座標が違えば新規として受け入れる
+        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:the_nether", "minecraft:stronghold"));
+        assertTrue(SeenKeys.acceptStructureInfo(500, 32, 800, "minecraft:overworld", "minecraft:stronghold"));
+
+        // ログアウト / ワールド切替時の clear() でリセットされる
+        SeenKeys.clear();
+        assertTrue(SeenKeys.acceptStructureInfo(100, 64, -200, "minecraft:overworld", "minecraft:stronghold"));
+    }
 }
