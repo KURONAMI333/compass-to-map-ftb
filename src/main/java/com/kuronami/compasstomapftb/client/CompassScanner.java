@@ -189,8 +189,12 @@ public final class CompassScanner {
                 return;
             }
             if (reading != null) {
-                boolean onCooldown = mc.player.getCooldowns().isOnCooldown(stack.getItem());
-                handleStructureCompassFound(reading, level, priming, onCooldown);
+                try {
+                    boolean onCooldown = mc.player.getCooldowns().isOnCooldown(stack.getItem());
+                    handleStructureCompassFound(reading, level, priming, onCooldown);
+                } catch (RuntimeException t) {
+                    CompassToMapFtb.LOGGER.warn("Structure Compass waypoint handling failed: {}", t.toString());
+                }
             }
         }
     }
@@ -253,14 +257,13 @@ public final class CompassScanner {
                                                     boolean priming, boolean onCooldown) {
         if (!Config.STRUCTURES.get()) return;
         String dimId = reading.dimension().location().toString();
-        if (!priming && !onCooldown) {
-            CompassToMapFtb.LOGGER.debug(
-                    "Ignoring Structure Compass info at ({}, {}) in {} for {} (not on locate cooldown)",
-                    reading.x(), reading.z(), dimId, reading.structureId());
-            return;
-        }
         if (!SeenKeys.shouldRegisterStructureCompass(
                 dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown)) {
+            if (!priming && !onCooldown && SeenKeys.shouldLogNoCooldown(dimId, reading.x(), reading.z())) {
+                CompassToMapFtb.LOGGER.debug(
+                        "Ignoring Structure Compass info at ({}, {}) in {} for {} (not on locate cooldown)",
+                        reading.x(), reading.z(), dimId, reading.structureId());
+            }
             return;
         }
 

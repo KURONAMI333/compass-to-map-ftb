@@ -20,12 +20,18 @@ public final class SeenKeys {
 
     private static final Set<String> SEEN = new LinkedHashSet<>();
 
+    private static final String UNVERIFIED_OWNER = "<unverified>";
+
     /**
      * Structure Compass の target 変更時に旧 {@code STRUCTURE_INFO} が残ることで起きる
-     * 偽 waypoint を防ぐ。key: {@code "dimensionId|x|z"}、value: クールダウン中に最初に見た対象 ID。
+     * 偽 waypoint を防ぐ。key: {@code "dimensionId|x|z"}、value: クールダウン中に最初に見た対象 ID、
+     * またはクールダウン外／priming 中に観測した未検証位置を示す {@link #UNVERIFIED_OWNER}。
      * Structure Compass の保存 Y は常に 0 のため key に含めない。上限は {@link #MAX_SIZE} 件。
      */
     private static final Map<String, String> INFO_OWNER = new LinkedHashMap<>();
+
+    /** クールダウン無しで無視した位置の debug ログを 1 回に間引くための集合（上限 {@link #MAX_SIZE}）。 */
+    private static final Set<String> LOGGED_NO_COOLDOWN = new LinkedHashSet<>();
 
     private SeenKeys() {}
 
@@ -74,15 +80,46 @@ public final class SeenKeys {
     /**
      * Structure Compass の発見を今すぐ登録してよいかを一括判定する純関数。
      *
-     * <p>Structure Compass は検索成功時のみアイテムクールダウン（100 tick）を付与し、
-     * target 変更・検索失敗・ログイン持ち越しではクールダウンが付かない。
-     * {@code priming || !onCooldown} の場合は {@code INFO_OWNER} も {@code SEEN} も汚さずに弾く。
+     * <p>Structure Compass は検索実行時（成功・失敗共通）にアイテムクールダウン（100 tick）を付与し、
+     * 失敗時は {@code STRUCTURE_INFO} を消去する。target 変更・ログイン持ち越し・チェスト取り出しでは
+     * クールダウンが付かない。
+     *
+     * <p>{@code priming || !onCooldown} の位置は {@link #UNVERIFIED_OWNER} として記録し、
+     * 2本目のコンパス検索で共有クールダウンが開いても古いコンパスが偽ピンにならないようにする。
      */
     public static synchronized boolean shouldRegisterStructureCompass(
             String dimensionId, String structureId, int x, int z, boolean priming, boolean onCooldown) {
-        if (priming || !onCooldown) return false;
+        if (priming || !onCooldown) {
+            markUnverifiedStructureInfo(x, z, dimensionId);
+            return false;
+        }
         if (!acceptStructureInfo(x, z, dimensionId, structureId)) return false;
         return add(keyOf("STRUCTURE_COMPASS", dimensionId, structureId, x, z));
+    }
+
+    /** クールダウン外・priming 中に観測した位置を未検証として記録する（既存 owner は上書きしない）。 */
+    private static void markUnverifiedStructureInfo(int x, int z, String dimensionId) {
+        String posKey = dimensionId + "|" + x + "|" + z;
+        if (!INFO_OWNER.containsKey(posKey)) {
+            INFO_OWNER.put(posKey, UNVERIFIED_OWNER);
+            if (INFO_OWNER.size() > MAX_SIZE) {
+                Iterator<String> it = INFO_OWNER.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    /** クールダウン無し時の debug ログを同一位置につき 1 回だけ出すための判定。 */
+    public static synchronized boolean shouldLogNoCooldown(String dimensionId, int x, int z) {
+        String posKey = dimensionId + "|" + x + "|" + z;
+        if (!LOGGED_NO_COOLDOWN.add(posKey)) return false;
+        if (LOGGED_NO_COOLDOWN.size() > MAX_SIZE) {
+            Iterator<String> it = LOGGED_NO_COOLDOWN.iterator();
+            it.next();
+            it.remove();
+        }
+        return true;
     }
 
     /**
@@ -114,5 +151,6 @@ public final class SeenKeys {
     public static synchronized void clear() {
         SEEN.clear();
         INFO_OWNER.clear();
+        LOGGED_NO_COOLDOWN.clear();
     }
 }

@@ -81,25 +81,31 @@ class SeenKeysTest {
     }
 
     @Test
-    void structureCompassRequiresCooldownAndDoesNotPoisonOwnerDuringPriming() {
-        // priming 中やクールダウン無し（ログイン持ち越し・チェスト取り出し・他人からの受領）は弾かれ、INFO_OWNER を汚さない
+    void structureCompassRequiresCooldownAndBlocksStaleEvenWhenSecondCompassTriggersCooldown() {
+        // priming 中・クールダウン無しで観測した古い位置 (100, -200) は未検証 sentinel として記録される
         assertFalse(SeenKeys.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:stronghold", 100, -200, true, false));
         assertFalse(SeenKeys.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:stronghold", 100, -200, false, false));
-
-        // 実際に検索成功（onCooldown=true）した本物のターゲットは登録される
-        assertTrue(SeenKeys.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true));
-        // 同一セッション重複は弾かれる
-        assertFalse(SeenKeys.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true));
-        // クールダウン中に target だけ書き換えても旧座標で偽ピンは立たない
+        // 2本目のコンパス検索で共有クールダウン (onCooldown=true) が立っても、古い位置は偽ピンにさせない
         assertFalse(SeenKeys.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:stronghold", 100, -200, false, true));
+
+        // 実際に新規検索成功（未観測の新位置 + onCooldown=true）した本物のターゲットは登録される
+        assertTrue(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 300, -400, false, true));
+        // 同一セッション重複は弾かれる
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 300, -400, false, true));
+        // クールダウン中に target だけ書き換えても旧座標で偽ピンは立たない
+        assertFalse(SeenKeys.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 300, -400, false, true));
         // 別次元なら同一 X/Z でも新規発見として登録される
         assertTrue(SeenKeys.shouldRegisterStructureCompass(
-                "minecraft:the_nether", "minecraft:ruined_portal", 100, -200, false, true));
+                "minecraft:the_nether", "minecraft:ruined_portal", 300, -400, false, true));
+        // クールダウン無しログの間引きは同一位置につき 1 回だけ true
+        assertTrue(SeenKeys.shouldLogNoCooldown("minecraft:overworld", 100, -200));
+        assertFalse(SeenKeys.shouldLogNoCooldown("minecraft:overworld", 100, -200));
     }
 
     @Test
